@@ -1,0 +1,41 @@
+FROM python:3.11-slim
+
+# Instalar FFmpeg y dependencias del sistema
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    ffmpeg \
+    git \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Establecer directorio de trabajo
+WORKDIR /app
+
+# Copiar archivos
+COPY requirements.txt .
+COPY pyproject.toml .
+COPY README.md .
+COPY src/ src/
+COPY tests/ tests/
+
+# Crear directorios
+RUN mkdir -p data
+
+# Instalar Python dependencies
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir -r requirements.txt
+
+# Descargar modelos (en tiempo de build, no en runtime)
+RUN python -c "import whisper; whisper.load_model('base')" && \
+    python -c "from transformers import pipeline; pipeline('sentiment-analysis', model='distilbert-base-uncased-finetuned-sst-2-english')"
+
+# Expose puerto
+EXPOSE 7860
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:7860/info').read()" || exit 1
+
+# Comando inicio
+CMD ["python", "-m", "src.app"]
